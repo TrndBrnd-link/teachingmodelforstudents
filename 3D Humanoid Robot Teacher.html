@@ -1,0 +1,1850 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Professor Nova • 3D Humanoid Robot Teacher</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter & JetBrains Mono Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            studio: {
+              bg: '#07090f',
+              panel: 'rgba(13, 18, 30, 0.72)',
+              border: 'rgba(255, 255, 255, 0.09)',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #07090f;
+      color: #f1f5f9;
+      font-family: 'Inter', sans-serif;
+      user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    /* Glassmorphism panels */
+    .glass {
+      background: rgba(11, 16, 28, 0.72);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .glass-subtle {
+      background: rgba(15, 23, 42, 0.58);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.1);
+    }
+
+    /* Ambient studio vignette */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      background: radial-gradient(circle at 50% 35%, transparent 35%, rgba(2, 6, 23, 0.62) 100%);
+    }
+
+    /* Hide scrollbar for horizontal chip row */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Range slider styling */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.25);
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #0f172a;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+    }
+
+    /* Status pulse */
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.9; }
+      70% { transform: scale(1.65); opacity: 0; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+    .status-pulse::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: currentColor;
+      animation: pulse-ring 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+
+    /* Audio wave bars */
+    .wave-bar {
+      transition: height 60ms ease-out, background-color 150ms ease;
+    }
+
+    /* Karaoke subtitle highlight */
+    .karaoke-word {
+      transition: color 120ms ease, background-color 120ms ease, transform 120ms ease;
+    }
+    .karaoke-active {
+      color: #38bdf8;
+      background: rgba(56, 189, 248, 0.14);
+      border-radius: 6px;
+      padding: 0 4px;
+      font-weight: 600;
+    }
+
+    /* Reactive microphone ring */
+    .mic-active {
+      box-shadow: 0 0 0 4px rgba(244, 63, 94, 0.35), 0 0 28px rgba(244, 63, 94, 0.55);
+    }
+  </style>
+
+  <!-- ES Module Import Map for Three.js -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Full-Screen 3D Canvas -->
+  <div id="canvas-container"></div>
+
+  <!-- Hidden File Input for Custom .GLB Avatars -->
+  <input id="glb-file-input" type="file" accept=".glb,.gltf" class="hidden" />
+
+  <!-- Top HUD Bar -->
+  <header class="fixed top-0 left-0 right-0 z-20 p-3 sm:p-4 pointer-events-none">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+      <!-- Brand + Status + Emotion -->
+      <div class="glass rounded-2xl px-3.5 py-2 flex items-center gap-3 pointer-events-auto">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/25">
+          <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4.26 10.147a60.436 60.436 0 00-.491 6.347A48.627 48.627 0 0112 20.904a48.627 48.627 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.57 50.57 0 00-2.658-.813A59.905 59.905 0 0112 3.493a59.902 59.902 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.697 50.697 0 0112 13.489a50.702 50.702 0 017.74-3.342" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight leading-none text-white">Professor Nova • 3D Teacher</h1>
+          <div class="flex items-center flex-wrap gap-2 mt-1">
+            <span id="status-dot" class="relative inline-block w-2 h-2 rounded-full bg-emerald-400 text-emerald-400"></span>
+            <span id="status-label" class="text-[11px] font-mono uppercase tracking-wider text-slate-300">Idle</span>
+            <span class="text-slate-600">•</span>
+            <span id="emotion-badge" class="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/25 text-sky-300">Neutral</span>
+            <span class="text-slate-600 hidden sm:inline">•</span>
+            <span id="api-mode-badge" class="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/25 text-amber-300">Demo Mode</span>
+            <span class="text-slate-600 hidden md:inline">•</span>
+            <span id="avatar-badge" class="text-[11px] text-slate-300/80 font-medium truncate max-w-[120px] hidden md:inline">Robot Teacher</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Topic Selector & Action Buttons -->
+      <div class="flex items-center gap-2 pointer-events-auto">
+        <select id="topic-select" title="Choose classroom subject" class="glass rounded-xl px-3 py-2 text-xs font-medium text-slate-200 focus:outline-none focus:border-sky-400">
+          <option value="General Knowledge">General Knowledge</option>
+          <option value="English Speaking Practice">English Speaking</option>
+          <option value="Arabic Language & Culture">Arabic Language</option>
+          <option value="Science">Science</option>
+          <option value="History">History</option>
+          <option value="Math">Math</option>
+        </select>
+
+        <!-- Language Toggle (English / Arabic) -->
+        <button id="btn-lang-toggle" title="Switch Teacher Language between English and Arabic" class="glass hover:bg-slate-800/80 transition px-3 py-2 rounded-xl text-xs font-semibold text-sky-300 active:scale-95">
+          EN
+        </button>
+
+        <button id="btn-load-glb" title="Upload a local Ready Player Me or custom .glb avatar with morph targets" class="glass hover:bg-slate-800/80 transition px-3 py-2 rounded-xl text-xs font-medium text-slate-200 flex items-center gap-1.5 active:scale-95">
+          <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+          </svg>
+          <span class="hidden md:inline">Load .GLB</span>
+        </button>
+
+        <button id="btn-reset-avatar" class="hidden glass hover:bg-slate-800/80 transition px-3 py-2 rounded-xl text-xs font-medium text-slate-300 active:scale-95">
+          Robot Bust
+        </button>
+
+        <button id="btn-toggle-settings" class="glass hover:bg-slate-800/80 transition px-3 py-2 rounded-xl text-xs font-medium text-slate-200 flex items-center gap-1.5 active:scale-95">
+          <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
+          </svg>
+          <span class="hidden md:inline">Settings & API</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Floating Left Live Telemetry Panel (Hidden on small mobile for unobstructed 3D view) -->
+  <aside class="hidden md:block fixed left-3 sm:left-4 top-24 z-20 w-56 sm:w-64 glass rounded-2xl p-3.5 space-y-3 pointer-events-auto">
+    <div class="flex items-center justify-between">
+      <span class="text-[10px] font-mono uppercase tracking-widest text-slate-400">Lip-Sync Telemetry</span>
+      <span id="telemetry-fps" class="text-[10px] font-mono text-emerald-400/90">60 FPS</span>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2">
+      <div class="glass-subtle rounded-xl p-2.5">
+        <div class="text-[10px] text-slate-400 uppercase tracking-wider">Active Viseme</div>
+        <div id="telemetry-viseme" class="font-mono text-sm font-semibold text-sky-400 mt-0.5 truncate">rest</div>
+      </div>
+      <div class="glass-subtle rounded-xl p-2.5">
+        <div class="text-[10px] text-slate-400 uppercase tracking-wider">Current Word</div>
+        <div id="telemetry-word" class="font-mono text-sm font-semibold text-slate-100 mt-0.5 truncate">—</div>
+      </div>
+    </div>
+
+    <!-- Energy / Audio Wave Visualizer -->
+    <div>
+      <div class="flex items-center justify-between text-[10px] text-slate-400 mb-1.5">
+        <span>Mouth Energy</span>
+        <span id="telemetry-energy" class="font-mono text-sky-300">0%</span>
+      </div>
+      <div id="wave-container" class="h-10 rounded-xl bg-slate-950/60 border border-white/5 px-2 flex items-center justify-between gap-1">
+        <!-- Bars injected via JS -->
+      </div>
+    </div>
+
+    <!-- Mini Blendshape Readout -->
+    <div class="space-y-1.5 pt-1 border-t border-white/5">
+      <div class="flex items-center justify-between text-[10px] font-mono">
+        <span class="text-slate-400">jawOpen</span>
+        <div class="w-28 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="bar-jaw" class="h-full bg-sky-400 transition-all duration-75" style="width: 0%"></div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between text-[10px] font-mono">
+        <span class="text-slate-400">mouthWide</span>
+        <div class="w-28 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="bar-wide" class="h-full bg-indigo-400 transition-all duration-75" style="width: 0%"></div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between text-[10px] font-mono">
+        <span class="text-slate-400">lipRound</span>
+        <div class="w-28 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="bar-round" class="h-full bg-rose-400 transition-all duration-75" style="width: 0%"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="morph-info" class="hidden pt-1 border-t border-white/5 text-[10px] font-mono text-emerald-400/90">
+      Morph targets: <span id="morph-count">0</span>
+    </div>
+  </aside>
+
+  <!-- Right Slide-Over Voice & API Settings Drawer -->
+  <aside id="settings-panel" class="fixed right-3 sm:right-4 top-24 z-30 w-72 sm:w-80 glass rounded-2xl p-4 space-y-3.5 hidden pointer-events-auto max-h-[75vh] overflow-y-auto">
+    <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-200">Classroom & API Settings</h2>
+      <button id="btn-close-settings" class="text-slate-400 hover:text-white transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="space-y-1.5">
+      <label for="api-key-input" class="text-[11px] font-medium text-slate-300 flex items-center justify-between">
+        <span>Gemini API Key (Optional)</span>
+        <span class="text-[10px] text-emerald-400 font-mono">STT + Brain</span>
+      </label>
+      <input id="api-key-input" type="password" placeholder="Paste key or leave blank in Canvas" class="w-full rounded-xl bg-slate-900/90 border border-white/10 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-400 font-mono" />
+      <p class="text-[10px] text-slate-400 leading-relaxed">
+        Used for multimodal Gemini audio Speech-to-Text + teacher replies. Leave blank if running inside an authenticated Canvas environment or to test demo mode.
+      </p>
+    </div>
+
+    <div class="space-y-1.5 pt-1 border-t border-white/10">
+      <label for="voice-select" class="text-[11px] font-medium text-slate-300">Teacher Voice</label>
+      <select id="voice-select" class="w-full rounded-xl bg-slate-900/90 border border-white/10 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-400">
+        <option value="">Loading browser voices...</option>
+      </select>
+    </div>
+
+    <div class="space-y-1.5">
+      <div class="flex justify-between text-[11px]">
+        <label for="rate-slider" class="text-slate-300">Speech Rate</label>
+        <span id="rate-value" class="font-mono text-sky-400">1.0x</span>
+      </div>
+      <input id="rate-slider" type="range" min="0.5" max="1.6" step="0.05" value="1.0" />
+    </div>
+
+    <div class="space-y-1.5">
+      <div class="flex justify-between text-[11px]">
+        <label for="pitch-slider" class="text-slate-300">Speech Pitch</label>
+        <span id="pitch-value" class="font-mono text-sky-400">1.0</span>
+      </div>
+      <input id="pitch-slider" type="range" min="0.6" max="1.6" step="0.05" value="1.0" />
+    </div>
+
+    <button id="btn-test-lip" class="w-full py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/30 text-sky-200 text-xs font-semibold transition active:scale-95">
+      Test Voice & Lip-Sync
+    </button>
+  </aside>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed top-20 right-3 sm:right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Bottom HUD: Karaoke Subtitles + Sample Questions + Learning Drawer + Dock -->
+  <footer class="fixed bottom-0 left-0 right-0 z-20 p-3 sm:p-4 pointer-events-none">
+    <div class="max-w-3xl mx-auto space-y-2 pointer-events-auto">
+      <!-- Live Karaoke-Style Subtitle Bar -->
+      <div id="subtitle-bar" class="glass rounded-2xl px-4 py-2 text-center text-xs sm:text-sm text-slate-200 leading-relaxed hidden">
+        <span id="subtitle-content"></span>
+      </div>
+
+      <!-- Collapsible Learning & Transcript Drawer -->
+      <div id="transcript-drawer" class="glass rounded-2xl overflow-hidden transition-all duration-300 hidden">
+        <div class="px-4 py-2 border-b border-white/10 flex items-center justify-between bg-slate-900/40">
+          <span class="text-[11px] font-mono uppercase tracking-wider text-slate-300">Learning Notes & Transcript</span>
+          <div class="flex items-center gap-2">
+            <button id="btn-clear-chat" class="text-[10px] text-slate-400 hover:text-rose-400 transition">Clear</button>
+            <button id="btn-close-transcript" class="text-slate-400 hover:text-white transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="chat-log" class="max-h-52 overflow-y-auto p-3.5 space-y-3 text-xs leading-relaxed select-text">
+          <div class="flex gap-2.5">
+            <div class="w-6 h-6 rounded-lg bg-sky-500/20 border border-sky-400/30 flex items-center justify-center shrink-0 text-[10px] font-bold text-sky-300">PN</div>
+            <div class="bg-slate-800/70 border border-white/5 rounded-2xl rounded-tl-sm px-3 py-2 text-slate-200">
+              Welcome to class! Hold or click the <span class="text-rose-300 font-medium">microphone button</span> to ask me a question out loud, or try one of the quick sample questions below.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Sample Student Questions -->
+      <div id="sample-chips" class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+        <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 shrink-0 mr-1">Try:</span>
+        <button data-q="Explain photosynthesis like I am 10 years old." class="sample-chip glass-subtle hover:bg-sky-500/20 hover:border-sky-400/30 transition px-2.5 py-1 rounded-full text-[11px] text-slate-300 whitespace-nowrap shrink-0">Photosynthesis?</button>
+        <button data-q="How can I improve my English speaking pronunciation?" class="sample-chip glass-subtle hover:bg-sky-500/20 hover:border-sky-400/30 transition px-2.5 py-1 rounded-full text-[11px] text-slate-300 whitespace-nowrap shrink-0">English speaking tips</button>
+        <button data-q="Why do we have seasons on Earth?" class="sample-chip glass-subtle hover:bg-sky-500/20 hover:border-sky-400/30 transition px-2.5 py-1 rounded-full text-[11px] text-slate-300 whitespace-nowrap shrink-0">Why seasons?</button>
+        <button data-q="What is the difference between a comet and an asteroid?" class="sample-chip glass-subtle hover:bg-sky-500/20 hover:border-sky-400/30 transition px-2.5 py-1 rounded-full text-[11px] text-slate-300 whitespace-nowrap shrink-0">Comet vs Asteroid</button>
+      </div>
+
+      <!-- Compact Classroom Input Dock -->
+      <div class="glass rounded-2xl p-2 flex items-center gap-2">
+        <button id="btn-toggle-transcript" title="Toggle learning notes & transcript" class="p-2.5 rounded-xl text-slate-300 hover:text-white hover:bg-white/10 transition shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" />
+          </svg>
+        </button>
+
+        <!-- Prominent Microphone STT Button -->
+        <button id="btn-mic" title="Click to ask teacher with your voice" class="relative px-3 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/35 text-rose-200 transition active:scale-95 shrink-0 flex items-center gap-1.5">
+          <svg id="mic-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+          </svg>
+          <span id="mic-label" class="text-[11px] font-semibold hidden sm:inline">Ask</span>
+        </button>
+
+        <!-- Dedicated Enable Mic Permission Button -->
+        <button id="btn-enable-mic" title="Trigger browser microphone permission popup" class="px-2.5 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/30 text-emerald-300 text-[11px] font-semibold transition active:scale-95 shrink-0 inline-flex items-center">
+          Enable Mic
+        </button>
+
+        <input
+          id="chat-input"
+          type="text"
+          autocomplete="off"
+          placeholder="Or type your question here..."
+          class="flex-1 bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none px-1.5 min-w-0"
+        />
+
+        <button id="btn-slow-mode" title="Toggle Slow Mode (0.8x speed for listening practice)" class="px-2.5 py-2 rounded-xl border border-white/10 text-[11px] font-mono text-slate-300 hover:bg-white/10 transition shrink-0">
+          0.8x
+        </button>
+
+        <button id="btn-replay" title="Repeat last spoken answer" class="p-2.5 rounded-xl text-slate-300 hover:text-sky-300 hover:bg-white/10 transition shrink-0 hidden">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+          </svg>
+        </button>
+
+        <button id="btn-stop" title="Stop speaking" class="p-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border border-rose-400/25 transition shrink-0 hidden">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+            <rect x="6" y="6" width="12" height="12" rx="2" />
+          </svg>
+        </button>
+
+        <button id="btn-send" class="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white text-xs font-semibold shadow-lg shadow-sky-500/25 transition active:scale-95 shrink-0 flex items-center gap-1.5">
+          <span>Send</span>
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Main Application Script -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    // =========================================================================
+    // 1. UI ELEMENTS & STATE
+    // =========================================================================
+    const ui = {
+      canvasContainer: document.getElementById('canvas-container'),
+      statusDot: document.getElementById('status-dot'),
+      statusLabel: document.getElementById('status-label'),
+      emotionBadge: document.getElementById('emotion-badge'),
+      apiModeBadge: document.getElementById('api-mode-badge'),
+      topicSelect: document.getElementById('topic-select'),
+      btnLangToggle: document.getElementById('btn-lang-toggle'),
+      avatarBadge: document.getElementById('avatar-badge'),
+      btnLoadGlb: document.getElementById('btn-load-glb'),
+      glbFileInput: document.getElementById('glb-file-input'),
+      btnResetAvatar: document.getElementById('btn-reset-avatar'),
+      btnToggleSettings: document.getElementById('btn-toggle-settings'),
+      btnCloseSettings: document.getElementById('btn-close-settings'),
+      settingsPanel: document.getElementById('settings-panel'),
+      apiKeyInput: document.getElementById('api-key-input'),
+      voiceSelect: document.getElementById('voice-select'),
+      rateSlider: document.getElementById('rate-slider'),
+      rateValue: document.getElementById('rate-value'),
+      pitchSlider: document.getElementById('pitch-slider'),
+      pitchValue: document.getElementById('pitch-value'),
+      btnTestLip: document.getElementById('btn-test-lip'),
+      telemetryViseme: document.getElementById('telemetry-viseme'),
+      telemetryWord: document.getElementById('telemetry-word'),
+      telemetryEnergy: document.getElementById('telemetry-energy'),
+      telemetryFps: document.getElementById('telemetry-fps'),
+      waveContainer: document.getElementById('wave-container'),
+      barJaw: document.getElementById('bar-jaw'),
+      barWide: document.getElementById('bar-wide'),
+      barRound: document.getElementById('bar-round'),
+      morphInfo: document.getElementById('morph-info'),
+      morphCount: document.getElementById('morph-count'),
+      subtitleBar: document.getElementById('subtitle-bar'),
+      subtitleContent: document.getElementById('subtitle-content'),
+      transcriptDrawer: document.getElementById('transcript-drawer'),
+      btnToggleTranscript: document.getElementById('btn-toggle-transcript'),
+      btnCloseTranscript: document.getElementById('btn-close-transcript'),
+      btnClearChat: document.getElementById('btn-clear-chat'),
+      chatLog: document.getElementById('chat-log'),
+      chatInput: document.getElementById('chat-input'),
+      btnMic: document.getElementById('btn-mic'),
+      btnEnableMic: document.getElementById('btn-enable-mic'),
+      micLabel: document.getElementById('mic-label'),
+      btnSlowMode: document.getElementById('btn-slow-mode'),
+      btnSend: document.getElementById('btn-send'),
+      btnStop: document.getElementById('btn-stop'),
+      btnReplay: document.getElementById('btn-replay'),
+      toastContainer: document.getElementById('toast-container'),
+    };
+
+    // Build wave visualizer bars
+    const waveBars = [];
+    for (let i = 0; i < 16; i++) {
+      const bar = document.createElement('div');
+      bar.className = 'wave-bar w-1.5 rounded-full bg-sky-500/40';
+      bar.style.height = '18%';
+      ui.waveContainer.appendChild(bar);
+      waveBars.push(bar);
+    }
+
+    const appState = {
+      mode: 'idle', // 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking'
+      emotion: 'neutral', // 'neutral' | 'listening' | 'thinking' | 'happy' | 'explaining' | 'encouraging' | 'surprised' | 'curious'
+      language: 'en', // 'en' | 'ar'
+      topic: 'General Knowledge',
+      slowMode: false,
+      isListening: false,
+      micLevel: 0,
+      isSpeaking: false,
+      lastResponse: '',
+      spokenWords: [],
+      conversationHistory: [],
+      voices: [],
+      selectedVoiceURI: '',
+      rate: 1.0,
+      pitch: 1.0,
+      // Real-time lip-sync target & current values
+      activeViseme: 'rest',
+      activeWord: '—',
+      targetRig: { jawOpen: 0, mouthWide: 0, lipRound: 0, lipPucker: 0, fvBite: 0, energy: 0 },
+      currentRig: { jawOpen: 0, mouthWide: 0, lipRound: 0, lipPucker: 0, fvBite: 0, energy: 0 },
+      visemeQueue: [],
+      queueTimer: 0,
+      blinkTimer: 0,
+      nextBlink: 2.8,
+      blinkAmount: 0,
+      // Custom GLB support
+      usingCustomGlb: false,
+      customGlbRoot: null,
+      morphMeshes: [], // [{ mesh, dict }]
+    };
+
+    const EMOTION_COLORS = {
+      neutral:     0x38bdf8,
+      listening:   0xf43f5e,
+      thinking:    0xfbbf24,
+      happy:       0x34d399,
+      explaining:  0x38bdf8,
+      encouraging: 0xa78bfa,
+      surprised:   0xfb7185,
+      curious:     0x60a5fa,
+    };
+
+    function setEmotion(emotion) {
+      const normalized = (emotion || 'neutral').toLowerCase();
+      appState.emotion = EMOTION_COLORS[normalized] ? normalized : 'neutral';
+      ui.emotionBadge.textContent = appState.emotion;
+    }
+
+    function setStatus(mode) {
+      appState.mode = mode;
+      ui.statusDot.className = 'relative inline-block w-2 h-2 rounded-full';
+      if (mode === 'listening') {
+        ui.statusDot.classList.add('bg-rose-400', 'text-rose-400', 'status-pulse');
+        ui.statusLabel.textContent = 'Listening';
+        setEmotion('listening');
+      } else if (mode === 'transcribing') {
+        ui.statusDot.classList.add('bg-indigo-400', 'text-indigo-400', 'status-pulse');
+        ui.statusLabel.textContent = 'Transcribing';
+        setEmotion('thinking');
+      } else if (mode === 'thinking') {
+        ui.statusDot.classList.add('bg-amber-400', 'text-amber-400', 'status-pulse');
+        ui.statusLabel.textContent = 'Thinking';
+        setEmotion('thinking');
+      } else if (mode === 'speaking') {
+        ui.statusDot.classList.add('bg-sky-400', 'text-sky-400', 'status-pulse');
+        ui.statusLabel.textContent = 'Explaining';
+        ui.btnStop.classList.remove('hidden');
+      } else {
+        ui.statusDot.classList.add('bg-emerald-400', 'text-emerald-400');
+        ui.statusLabel.textContent = 'Idle';
+        ui.btnStop.classList.add('hidden');
+        setEmotion('neutral');
+      }
+    }
+
+    // =========================================================================
+    // 2. THREE.JS DARK STUDIO SCENE
+    // =========================================================================
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x07090f);
+    scene.fog = new THREE.FogExp2(0x07090f, 0.085);
+
+    const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 1.58, 3.65);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    ui.canvasContainer.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0, 1.48, 0);
+    controls.minDistance = 1.6;
+    controls.maxDistance = 6.5;
+    controls.maxPolarAngle = Math.PI * 0.56;
+    controls.minPolarAngle = Math.PI * 0.22;
+    controls.update();
+
+    // Studio Lighting
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 1.15);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    keyLight.position.set(2.8, 3.8, 3.2);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.85);
+    rimLight.position.set(-2.6, 2.6, -2.5);
+    scene.add(rimLight);
+
+    const fillLight = new THREE.PointLight(0x818cf8, 0.9, 10);
+    fillLight.position.set(-2.2, 1.2, 2.0);
+    scene.add(fillLight);
+
+    // Subtle Studio Floor & Grid
+    const floorGeo = new THREE.CircleGeometry(12, 64);
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0x090d16,
+      roughness: 0.42,
+      metalness: 0.55,
+    });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const grid = new THREE.GridHelper(12, 28, 0x1e293b, 0x0f172a);
+    grid.position.y = 0.002;
+    scene.add(grid);
+
+    // Soft Glowing Pedestal Ring
+    const ringGeo = new THREE.TorusGeometry(0.95, 0.012, 16, 100);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 });
+    const studioRing = new THREE.Mesh(ringGeo, ringMat);
+    studioRing.rotation.x = Math.PI / 2;
+    studioRing.position.y = 0.015;
+    scene.add(studioRing);
+
+    // Holographic Classroom Chalkboard Backdrop
+    const boardGroup = new THREE.Group();
+    boardGroup.position.set(0, 1.72, -1.9);
+    scene.add(boardGroup);
+
+    const boardFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(4.4, 2.2, 0.05),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.75 })
+    );
+    boardGroup.add(boardFrame);
+
+    const boardScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.2, 2.0),
+      new THREE.MeshBasicMaterial({ color: 0x082f49, transparent: true, opacity: 0.28 })
+    );
+    boardScreen.position.z = 0.028;
+    boardGroup.add(boardScreen);
+
+    const boardBorder = new THREE.Mesh(
+      new THREE.EdgesGeometry(new THREE.PlaneGeometry(4.22, 2.02)),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })
+    );
+    boardBorder.position.z = 0.032;
+    boardGroup.add(boardBorder);
+
+    // =========================================================================
+    // 3. PROCEDURAL 3D HUMANOID ROBOT TEACHER
+    // =========================================================================
+    const proceduralRoot = new THREE.Group();
+    scene.add(proceduralRoot);
+
+    const skinMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf1f5f9, // Matte ceramic white
+      roughness: 0.28,
+      metalness: 0.12,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.25,
+    });
+    const suitMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b, // Brushed dark titanium chassis
+      roughness: 0.44,
+      metalness: 0.58,
+    });
+    const accentGlowMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+    });
+    const lipMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.26,
+      metalness: 0.3,
+    });
+    const mouthCavityMat = new THREE.MeshBasicMaterial({ color: 0x020617 });
+
+    // Torso / Shoulders
+    const torsoGroup = new THREE.Group();
+    proceduralRoot.add(torsoGroup);
+
+    const shoulders = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.58, 0.78, 32), suitMat);
+    shoulders.position.y = 0.52;
+    shoulders.scale.set(1.18, 1, 0.62);
+    shoulders.castShadow = true;
+    torsoGroup.add(shoulders);
+
+    // Academic Minimalist Tie
+    const tie = new THREE.Mesh(
+      new THREE.ConeGeometry(0.055, 0.38, 4),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4, metalness: 0.2 })
+    );
+    tie.rotation.x = Math.PI;
+    tie.position.set(0, 0.64, 0.32);
+    tie.scale.set(1, 1, 0.3);
+    torsoGroup.add(tie);
+
+    // Professor Glowing Chest Badge
+    const badge = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.06, 0.02),
+      accentGlowMat
+    );
+    badge.position.set(0.24, 0.68, 0.3);
+    torsoGroup.add(badge);
+
+    // Articulated Left & Right Arms for Subtle Lecturing Gestures
+    const leftArmGroup = new THREE.Group();
+    leftArmGroup.position.set(-0.58, 0.78, 0);
+    const leftArmMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.42, 8, 16), skinMat);
+    leftArmMesh.position.y = -0.26;
+    leftArmMesh.castShadow = true;
+    leftArmGroup.add(leftArmMesh);
+    torsoGroup.add(leftArmGroup);
+
+    const rightArmGroup = new THREE.Group();
+    rightArmGroup.position.set(0.58, 0.78, 0);
+    const rightArmMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.42, 8, 16), skinMat);
+    rightArmMesh.position.y = -0.26;
+    rightArmMesh.castShadow = true;
+    rightArmGroup.add(rightArmMesh);
+    torsoGroup.add(rightArmGroup);
+
+    const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.016, 16, 48), accentGlowMat);
+    collarRing.rotation.x = Math.PI / 2 - 0.12;
+    collarRing.position.set(0, 0.90, 0.03);
+    torsoGroup.add(collarRing);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.34, 24), suitMat);
+    neck.position.set(0, 1.0, -0.02);
+    neck.castShadow = true;
+    torsoGroup.add(neck);
+
+    // Head Pivot
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 1.44, 0);
+    proceduralRoot.add(headGroup);
+
+    // Upper Cranium
+    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.42, 48, 36), skinMat);
+    cranium.scale.set(0.86, 1.06, 0.92);
+    cranium.position.y = 0.08;
+    cranium.castShadow = true;
+    headGroup.add(cranium);
+
+    // Subtle Side Audio Pods / Ears
+    const earGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.06, 24);
+    const leftEar = new THREE.Mesh(earGeo, suitMat);
+    leftEar.rotation.z = Math.PI / 2;
+    leftEar.position.set(-0.37, 0.02, -0.02);
+    headGroup.add(leftEar);
+
+    const rightEar = leftEar.clone();
+    rightEar.position.x = 0.37;
+    headGroup.add(rightEar);
+
+    const earGlowGeo = new THREE.TorusGeometry(0.075, 0.008, 12, 32);
+    const leftEarGlow = new THREE.Mesh(earGlowGeo, accentGlowMat);
+    leftEarGlow.rotation.y = Math.PI / 2;
+    leftEarGlow.position.set(-0.402, 0.02, -0.02);
+    headGroup.add(leftEarGlow);
+
+    const rightEarGlow = leftEarGlow.clone();
+    rightEarGlow.position.x = 0.402;
+    headGroup.add(rightEarGlow);
+
+    // Teacher Graduation Cap (Mortarboard) with Gold Tassel
+    const capGroup = new THREE.Group();
+    capGroup.position.set(0, 0.46, 0);
+    capGroup.rotation.x = -0.08;
+    const capMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.4 });
+    const capBase = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.11, 32), capMat);
+    capGroup.add(capBase);
+    const capBoard = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.028, 0.66), capMat);
+    capBoard.position.y = 0.065;
+    capBoard.rotation.y = Math.PI / 4;
+    capGroup.add(capBoard);
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.3, metalness: 0.7 });
+    const capButton = new THREE.Mesh(new THREE.SphereGeometry(0.026, 16, 16), goldMat);
+    capButton.position.y = 0.085;
+    capGroup.add(capButton);
+    const tasselCord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.24, 8), goldMat);
+    tasselCord.position.set(0.28, -0.03, 0.12);
+    capGroup.add(tasselCord);
+    const tasselTip = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.07, 12), goldMat);
+    tasselTip.position.set(0.28, -0.16, 0.12);
+    capGroup.add(tasselTip);
+    headGroup.add(capGroup);
+
+    // Expressive Glowing Cheek LEDs (react to emotions like happy / listening)
+    const cheekMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.0 });
+    const leftCheek = new THREE.Mesh(new THREE.CircleGeometry(0.05, 16), cheekMat);
+    leftCheek.position.set(-0.22, -0.04, 0.355);
+    leftCheek.rotation.y = -0.35;
+    headGroup.add(leftCheek);
+    const rightCheek = leftCheek.clone();
+    rightCheek.position.x = 0.22;
+    rightCheek.rotation.y = 0.35;
+    headGroup.add(rightCheek);
+
+    // Academic Glasses Frame (gives a friendly teacher silhouette)
+    const glassesGroup = new THREE.Group();
+    glassesGroup.position.set(0, 0.11, 0.39);
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.85 });
+    const leftLensRing = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.011, 10, 32), frameMat);
+    leftLensRing.position.x = -0.135;
+    glassesGroup.add(leftLensRing);
+    const rightLensRing = leftLensRing.clone();
+    rightLensRing.position.x = 0.135;
+    glassesGroup.add(rightLensRing);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.012, 0.012), frameMat);
+    glassesGroup.add(bridge);
+    headGroup.add(glassesGroup);
+
+    // Expressive Glowing Eyes with Eyelid Blink Scaling
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+    const leftEyeGroup = new THREE.Group();
+    leftEyeGroup.position.set(-0.135, 0.11, 0.365);
+    const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.042, 20, 20), eyeMat);
+    leftEye.scale.set(1.1, 0.9, 0.4);
+    leftEyeGroup.add(leftEye);
+    headGroup.add(leftEyeGroup);
+
+    const rightEyeGroup = new THREE.Group();
+    rightEyeGroup.position.set(0.135, 0.11, 0.365);
+    const rightEye = leftEye.clone();
+    rightEyeGroup.add(rightEye);
+    headGroup.add(rightEyeGroup);
+
+    // Eyebrows
+    const browGeo = new THREE.BoxGeometry(0.12, 0.018, 0.02);
+    const browMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const leftBrow = new THREE.Mesh(browGeo, browMat);
+    leftBrow.position.set(-0.135, 0.215, 0.375);
+    leftBrow.rotation.z = 0.08;
+    headGroup.add(leftBrow);
+
+    const rightBrow = new THREE.Mesh(browGeo, browMat);
+    rightBrow.position.set(0.135, 0.215, 0.375);
+    rightBrow.rotation.z = -0.08;
+    headGroup.add(rightBrow);
+
+    // Subtle Nose Bridge
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.16, 16), skinMat);
+    nose.position.set(0, 0.01, 0.405);
+    nose.rotation.x = Math.PI * 0.16;
+    nose.scale.set(0.85, 1, 0.7);
+    headGroup.add(nose);
+
+    // Articulated Lower Jaw
+    const jawPivot = new THREE.Group();
+    jawPivot.position.set(0, -0.07, 0.06);
+    headGroup.add(jawPivot);
+
+    const jawMesh = new THREE.Mesh(new THREE.SphereGeometry(0.29, 32, 24), skinMat);
+    jawMesh.scale.set(0.92, 0.92, 0.95);
+    jawMesh.position.set(0, -0.14, 0.04);
+    jawMesh.castShadow = true;
+    jawPivot.add(jawMesh);
+
+    // Dynamic Mouth Assembly (Morphable Upper Lip, Lower Lip & Cavity)
+    const mouthGroup = new THREE.Group();
+    mouthGroup.position.set(0, -0.15, 0.335);
+    headGroup.add(mouthGroup);
+
+    const mouthCavity = new THREE.Mesh(new THREE.SphereGeometry(0.088, 24, 16), mouthCavityMat);
+    mouthCavity.scale.set(1.2, 0.15, 0.55);
+    mouthGroup.add(mouthCavity);
+
+    const upperLip = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.016, 12, 28, Math.PI), lipMat);
+    upperLip.position.set(0, 0.008, 0.018);
+    upperLip.scale.set(1.15, 0.45, 0.7);
+    mouthGroup.add(upperLip);
+
+    const lowerLip = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.018, 12, 28, Math.PI), lipMat);
+    lowerLip.rotation.z = Math.PI;
+    lowerLip.position.set(0, -0.008, 0.018);
+    lowerLip.scale.set(1.12, 0.48, 0.72);
+    mouthGroup.add(lowerLip);
+
+    // =========================================================================
+    // 4. CUSTOM .GLB AVATAR LOADER & BLENDSHAPE AUTO-DETECTOR
+    // =========================================================================
+    const gltfLoader = new GLTFLoader();
+
+    function loadCustomGlb(file) {
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      showToast(`Loading ${file.name}...`, 'info');
+
+      gltfLoader.load(
+        url,
+        (gltf) => {
+          URL.revokeObjectURL(url);
+          if (appState.customGlbRoot) {
+            scene.remove(appState.customGlbRoot);
+          }
+
+          const root = gltf.scene;
+          const morphMeshes = [];
+          const foundTargets = new Set();
+
+          root.traverse((obj) => {
+            if (obj.isMesh) {
+              obj.castShadow = true;
+              obj.receiveShadow = true;
+              if (obj.morphTargetDictionary && obj.morphTargetInfluences) {
+                morphMeshes.push({ mesh: obj, dict: obj.morphTargetDictionary });
+                Object.keys(obj.morphTargetDictionary).forEach((k) => foundTargets.add(k));
+              }
+            }
+          });
+
+          // Normalize scale & center head roughly at y = 1.48
+          const box = new THREE.Box3().setFromObject(root);
+          const size = new THREE.Vector3();
+          const center = new THREE.Vector3();
+          box.getSize(size);
+          box.getCenter(center);
+
+          const scaleFactor = size.y > 0.01 ? 1.85 / size.y : 1.0;
+          root.scale.setScalar(scaleFactor);
+          root.position.set(-center.x * scaleFactor, -box.min.y * scaleFactor, -center.z * scaleFactor);
+
+          proceduralRoot.visible = false;
+          scene.add(root);
+          appState.customGlbRoot = root;
+          appState.usingCustomGlb = true;
+          appState.morphMeshes = morphMeshes;
+
+          ui.avatarBadge.textContent = file.name;
+          ui.btnResetAvatar.classList.remove('hidden');
+          ui.morphInfo.classList.remove('hidden');
+          ui.morphCount.textContent = String(foundTargets.size);
+
+          showToast(`Loaded! Found ${foundTargets.size} morph targets.`, 'success');
+        },
+        undefined,
+        (err) => {
+          URL.revokeObjectURL(url);
+          console.error('GLB Load Error:', err);
+          showToast('Failed to parse .GLB file.', 'error');
+        }
+      );
+    }
+
+    ui.btnLoadGlb.addEventListener('click', () => ui.glbFileInput.click());
+    ui.glbFileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) loadCustomGlb(file);
+      e.target.value = '';
+    });
+
+    ui.btnResetAvatar.addEventListener('click', () => {
+      if (appState.customGlbRoot) {
+        scene.remove(appState.customGlbRoot);
+        appState.customGlbRoot = null;
+      }
+      appState.usingCustomGlb = false;
+      appState.morphMeshes = [];
+      proceduralRoot.visible = true;
+      ui.avatarBadge.textContent = 'Procedural Rig';
+      ui.btnResetAvatar.classList.add('hidden');
+      ui.morphInfo.classList.add('hidden');
+      showToast('Switched back to Procedural Bust.', 'info');
+    });
+
+    // Apply current rig values to custom GLB morph targets
+    function updateCustomGlbMorphs(rig, blinkAmt) {
+      const setInfluence = (dict, influences, names, val) => {
+        for (const name of names) {
+          if (dict[name] !== undefined) {
+            influences[dict[name]] = THREE.MathUtils.clamp(val, 0, 1);
+          }
+        }
+      };
+
+      const v = appState.activeViseme;
+      for (const { mesh, dict } of appState.morphMeshes) {
+        const inf = mesh.morphTargetInfluences;
+        // Jaw / Open mouth fallbacks
+        setInfluence(dict, inf, ['jawOpen', 'mouthOpen', 'Mouth_Open'], rig.jawOpen * 0.85);
+        // Viseme targets (Ready Player Me / Oculus / ARKit style)
+        setInfluence(dict, inf, ['viseme_aa', 'aa'], v === 'viseme_aa' ? 0.9 : rig.jawOpen * 0.5);
+        setInfluence(dict, inf, ['viseme_E', 'ee', 'E'], v === 'viseme_E' ? 0.88 : Math.max(0, rig.mouthWide * 0.6));
+        setInfluence(dict, inf, ['viseme_O', 'oh', 'O'], v === 'viseme_O' ? 0.9 : rig.lipRound * 0.7);
+        setInfluence(dict, inf, ['viseme_U', 'ou', 'U'], v === 'viseme_U' ? 0.9 : rig.lipPucker * 0.8);
+        setInfluence(dict, inf, ['viseme_FV', 'FV'], v === 'viseme_FV' ? 0.85 : rig.fvBite * 0.7);
+        setInfluence(dict, inf, ['viseme_PP', 'PP'], v === 'viseme_PP' ? 0.75 : 0);
+        setInfluence(dict, inf, ['viseme_SS', 'SS'], v === 'viseme_SS' ? 0.7 : 0);
+        // Blink
+        setInfluence(dict, inf, ['eyeBlinkLeft', 'eyesClosed', 'blink'], blinkAmt);
+        setInfluence(dict, inf, ['eyeBlinkRight', 'eyesClosed', 'blink'], blinkAmt);
+      }
+    }
+
+    // =========================================================================
+    // 5. PHONEME-TO-VISEME ESTIMATOR & WEB SPEECH API
+    // =========================================================================
+    function wordToVisemeSequence(word) {
+      const clean = (word || '').toLowerCase().replace(/[^a-z]/g, '');
+      if (!clean) return [{ viseme: 'rest', duration: 0.1 }];
+
+      const seq = [];
+      for (let i = 0; i < clean.length; i++) {
+        const ch = clean[i];
+        let v = 'viseme_E';
+        if ('a'.includes(ch) || ch === 'i') v = 'viseme_aa';
+        else if (ch === 'o') v = 'viseme_O';
+        else if (ch === 'u' || ch === 'w') v = 'viseme_U';
+        else if (ch === 'e' || ch === 'y') v = 'viseme_E';
+        else if ('fv'.includes(ch)) v = 'viseme_FV';
+        else if ('mbp'.includes(ch)) v = 'viseme_PP';
+        else if ('szcx'.includes(ch)) v = 'viseme_SS';
+        else continue; // skip silent/neutral consonants between vowels
+
+        if (seq.length === 0 || seq[seq.length - 1].viseme !== v) {
+          seq.push({ viseme: v, duration: (0.095 + Math.random() * 0.04) / appState.rate });
+        }
+      }
+
+      if (seq.length === 0) {
+        seq.push({ viseme: 'viseme_E', duration: 0.12 / appState.rate });
+      }
+      seq.push({ viseme: 'rest', duration: 0.06 / appState.rate });
+      return seq;
+    }
+
+    function populateVoices() {
+      const voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+      appState.voices = voices;
+      if (!voices.length) return;
+
+      ui.voiceSelect.innerHTML = '';
+      voices.forEach((v, idx) => {
+        const opt = document.createElement('option');
+        opt.value = v.voiceURI;
+        opt.textContent = `${v.name} (${v.lang})`;
+        if (v.lang.startsWith(appState.language) && !appState.selectedVoiceURI) {
+          appState.selectedVoiceURI = v.voiceURI;
+          opt.selected = true;
+        }
+        ui.voiceSelect.appendChild(opt);
+      });
+      if (!appState.selectedVoiceURI && voices[0]) {
+        appState.selectedVoiceURI = voices[0].voiceURI;
+      }
+    }
+
+    function autoSelectVoiceForLanguage(lang) {
+      const match = appState.voices.find((v) => v.lang.toLowerCase().startsWith(lang));
+      if (match) {
+        appState.selectedVoiceURI = match.voiceURI;
+        ui.voiceSelect.value = match.voiceURI;
+        return true;
+      }
+      return false;
+    }
+
+    if ('speechSynthesis' in window) {
+      populateVoices();
+      window.speechSynthesis.onvoiceschanged = populateVoices;
+    } else {
+      showToast('Web Speech API is not supported in this browser.', 'error');
+    }
+
+    function stopSpeaking() {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      if (window._activeGeminiAudio) {
+        window._activeGeminiAudio.pause();
+        window._activeGeminiAudio = null;
+      }
+      appState.isSpeaking = false;
+      appState.visemeQueue = [];
+      appState.activeViseme = 'rest';
+      appState.activeWord = '—';
+      appState.targetRig = { ...VISEME_PROFILES.rest };
+      setStatus('idle');
+    }
+
+    // Helper: Convert Gemini raw PCM16 base64 audio to a playable WAV Blob
+    function pcm16Base64ToWavUrl(base64, sampleRate = 24000) {
+      const binary = atob(base64);
+      const len = binary.length;
+      const pcm = new Uint8Array(len);
+      for (let i = 0; i < len; i++) pcm[i] = binary.charCodeAt(i);
+      const wavBuffer = new ArrayBuffer(44 + pcm.length);
+      const view = new DataView(wavBuffer);
+      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + pcm.length, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, pcm.length, true);
+      new Uint8Array(wavBuffer, 44).set(pcm);
+      return URL.createObjectURL(new Blob([wavBuffer], { type: 'audio/wav' }));
+    }
+
+    // Fallback: Use Gemini 2.5 Flash TTS when browser has no Arabic voice (or user has API key)
+    async function speakWithGeminiTTS(text) {
+      const apiKey = (ui.apiKeyInput.value || '').trim();
+      if (!apiKey) return false;
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: appState.language === 'ar' ? 'Kore' : 'Puck' } } }
+            },
+            model: 'gemini-2.5-flash-preview-tts'
+          })
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        const part = data?.candidates?.[0]?.content?.parts?.[0];
+        const b64 = part?.inlineData?.data;
+        if (!b64) return false;
+        const url = pcm16Base64ToWavUrl(b64, 24000);
+        const audio = new Audio(url);
+        window._activeGeminiAudio = audio;
+        appState.isSpeaking = true;
+        setStatus('speaking');
+
+        // Drive rhythmic viseme lip-sync across words while Gemini audio plays
+        const words = text.split(/\s+/);
+        let idx = 0;
+        const stepMs = 260;
+        const timer = setInterval(() => {
+          if (!appState.isSpeaking || idx >= words.length) { clearInterval(timer); return; }
+          appState.activeWord = words[idx];
+          appState.visemeQueue = wordToVisemeSequence(words[idx]);
+          appState.queueTimer = 0;
+          idx++;
+        }, stepMs);
+
+        audio.onended = () => {
+          clearInterval(timer);
+          appState.isSpeaking = false;
+          appState.activeViseme = 'rest';
+          appState.activeWord = '—';
+          appState.targetRig = { ...VISEME_PROFILES.rest };
+          setStatus('idle');
+          URL.revokeObjectURL(url);
+        };
+        await audio.play();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function speakText(text) {
+      if (!text) return;
+      stopSpeaking();
+
+      // Prepare karaoke subtitle bar
+      appState.spokenWords = text.split(/\s+/);
+      ui.subtitleContent.innerHTML = appState.spokenWords
+        .map((w, i) => `<span class="karaoke-word" data-idx="${i}">${w}</span>`)
+        .join(' ');
+      ui.subtitleBar.classList.remove('hidden');
+
+      appState.lastResponse = text;
+      ui.btnReplay.classList.remove('hidden');
+
+      // If Arabic mode is active and browser lacks an Arabic voice, try Gemini TTS first
+      const selected = appState.voices.find((v) => v.voiceURI === appState.selectedVoiceURI);
+      const hasArabicVoice = selected && selected.lang.toLowerCase().startsWith('ar');
+      if (appState.language === 'ar' && !hasArabicVoice) {
+        const ok = await speakWithGeminiTTS(text);
+        if (ok) return;
+      }
+
+      if (!('speechSynthesis' in window)) return;
+
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate = appState.slowMode ? 0.8 : appState.rate;
+      utter.pitch = appState.pitch;
+
+      if (selected) utter.voice = selected;
+
+      let wordCursor = 0;
+      utter.onstart = () => {
+        appState.isSpeaking = true;
+        setStatus('speaking');
+      };
+
+      utter.onboundary = (event) => {
+        if (event.name === 'word') {
+          const slice = text.slice(event.charIndex);
+          const match = slice.match(/^[^\s.,!?;:]+/);
+          const word = match ? match[0] : '';
+          if (word) {
+            appState.activeWord = word;
+            appState.visemeQueue = wordToVisemeSequence(word);
+            appState.queueTimer = 0;
+
+            // Highlight karaoke word
+            const spans = ui.subtitleContent.querySelectorAll('.karaoke-word');
+            spans.forEach((s) => s.classList.remove('karaoke-active'));
+            const before = text.slice(0, event.charIndex).trim();
+            const idx = before ? before.split(/\s+/).length : 0;
+            if (spans[idx]) spans[idx].classList.add('karaoke-active');
+            wordCursor = idx;
+          }
+        }
+      };
+
+      utter.onend = () => {
+        appState.isSpeaking = false;
+        appState.visemeQueue = [];
+        appState.activeViseme = 'rest';
+        appState.activeWord = '—';
+        appState.targetRig = { ...VISEME_PROFILES.rest };
+        setStatus('idle');
+      };
+
+      utter.onerror = () => {
+        appState.isSpeaking = false;
+        appState.activeViseme = 'rest';
+        appState.targetRig = { ...VISEME_PROFILES.rest };
+        setStatus('idle');
+      };
+
+      appState.lastResponse = text;
+      ui.btnReplay.classList.remove('hidden');
+      window.speechSynthesis.speak(utter);
+    }
+
+    // =========================================================================
+    // 6. WEB AUDIO SOUND REACTION + GEMINI MULTIMODAL STT & TEACHER BRAIN
+    // =========================================================================
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let audioCtx = null;
+    let analyser = null;
+    let micStream = null;
+    let freqData = null;
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const result = String(reader.result || '');
+          resolve(result.split(',')[1] || '');
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    async function toggleMicrophone() {
+      // Stop any active SpeechRecognition or MediaRecorder session
+      if (appState.isListening) {
+        if (window._activeRecognition) {
+          try { window._activeRecognition.stop(); } catch (_) {}
+          window._activeRecognition = null;
+        }
+        if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+          mediaRecorder.stop();
+        }
+        if (micStream) {
+          micStream.getTracks().forEach((t) => t.stop());
+          micStream = null;
+        }
+        appState.isListening = false;
+        appState.micLevel = 0;
+        ui.btnMic.classList.remove('mic-active', 'bg-rose-500/45');
+        ui.micLabel.textContent = 'Ask';
+        return;
+      }
+
+      stopSpeaking();
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('getUserMedia unavailable');
+        }
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') await audioCtx.resume();
+        const source = audioCtx.createMediaStreamSource(micStream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 64;
+        freqData = new Uint8Array(analyser.frequencyBinCount);
+        source.connect(analyser);
+
+        audioChunks = [];
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
+        mediaRecorder = new MediaRecorder(micStream, { mimeType });
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) audioChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = async () => {
+          const blob = new Blob(audioChunks, { type: mimeType });
+          if (blob.size < 400) {
+            setStatus('idle');
+            return;
+          }
+          setStatus('transcribing');
+          ui.transcriptDrawer.classList.remove('hidden');
+          try {
+            const base64Audio = await blobToBase64(blob);
+            const result = await askGemini({ base64Audio, mimeType });
+            if (result.transcript) {
+              appendMessage('user', result.transcript);
+            }
+            handleTeacherResult(result);
+          } catch (err) {
+            console.error(err);
+            setStatus('idle');
+            showToast('Could not transcribe audio. Add a Gemini API key in Settings or type your question.', 'error');
+          }
+        };
+
+        mediaRecorder.start();
+        appState.isListening = true;
+        setStatus('listening');
+        ui.btnMic.classList.add('mic-active', 'bg-rose-500/45');
+        ui.micLabel.textContent = 'Stop';
+        showToast('Listening! Click Stop when finished asking.', 'info');
+      } catch (err) {
+        console.warn('MediaRecorder mic failed, trying SpeechRecognition fallback:', err);
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SpeechRec) {
+          try {
+            const rec = new SpeechRec();
+            rec.lang = appState.language === 'ar' ? 'ar-SA' : 'en-US';
+            rec.interimResults = false;
+            rec.maxAlternatives = 1;
+            window._activeRecognition = rec;
+
+            rec.onstart = () => {
+              appState.isListening = true;
+              setStatus('listening');
+              ui.btnMic.classList.add('mic-active', 'bg-rose-500/45');
+              ui.micLabel.textContent = 'Stop';
+              showToast('Browser speech recognition active. Speak now!', 'info');
+            };
+            rec.onresult = (e) => {
+              const spoken = e.results?.[0]?.[0]?.transcript || '';
+              if (spoken) handleSend(spoken);
+            };
+            rec.onerror = () => {
+              appState.isListening = false;
+              ui.btnMic.classList.remove('mic-active', 'bg-rose-500/45');
+              ui.micLabel.textContent = 'Ask';
+              setStatus('idle');
+              showToast('Microphone access denied. Type a question or click a sample chip below.', 'error');
+            };
+            rec.onend = () => {
+              appState.isListening = false;
+              window._activeRecognition = null;
+              ui.btnMic.classList.remove('mic-active', 'bg-rose-500/45');
+              ui.micLabel.textContent = 'Ask';
+              if (appState.mode === 'listening') setStatus('idle');
+            };
+            rec.start();
+            return;
+          } catch (_) {}
+        }
+        showToast('Microphone blocked by browser/sandbox. Type your question or click a sample chip below.', 'error');
+      }
+    }
+
+    async function askGemini({ userPrompt = '', base64Audio = '', mimeType = 'audio/webm' }) {
+      const apiKey = (ui.apiKeyInput.value || '').trim();
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+      // Update live API mode badge
+      if (ui.apiModeBadge) {
+        ui.apiModeBadge.textContent = apiKey ? 'Gemini Live' : 'Demo Mode';
+        ui.apiModeBadge.className = apiKey
+          ? 'text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-emerald-300'
+          : 'text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/25 text-amber-300';
+      }
+
+      const systemPrompt = appState.language === 'ar'
+        ? `أنت البروفيسور نوفا، معلم روبوت بشري ثلاثي الأبعاد ودود ومشجع تساعد الطلاب على التعلم والتحدث والاستماع في موضوع ${appState.topic}.
+أجب بصيغة JSON فقط تحتوي على:
+- "transcript": النص الدقيق لما قاله الطالب
+- "emotion": واحدة من "happy", "thinking", "explaining", "encouraging", "curious", "surprised"
+- "reply": من 1 إلى 3 جمل واضحة وودودة باللغة العربية بدون رموز تعبيرية أو تنسيق markdown
+- "vocab": كلمة مفتاحية أو فكرة رئيسية قصيرة
+- "tip": نصيحة قصيرة للنطق أو التعلم`
+        : `You are Professor Nova, a warm, encouraging 3D humanoid robot teacher helping students practice speaking, listening, and learning about ${appState.topic}.
+Respond strictly with a JSON object containing:
+- "transcript": exact transcription of what the student said (or the typed question)
+- "emotion": one of "happy", "thinking", "explaining", "encouraging", "curious", "surprised"
+- "reply": 1 to 3 clear, friendly spoken sentences with no markdown or emojis
+- "vocab": a short key vocabulary word or takeaway (max 6 words)
+- "tip": one brief pronunciation or learning tip for the student`;
+
+      const parts = [];
+      if (base64Audio) {
+        parts.push({ text: "Listen to this student's audio question, transcribe it, and answer as Professor Nova." });
+        parts.push({ inlineData: { mimeType, data: base64Audio } });
+      } else {
+        parts.push({ text: userPrompt });
+      }
+
+      const payload = {
+        contents: [{ role: 'user', parts }],
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        generationConfig: { responseMimeType: 'application/json' },
+      };
+
+      const delays = [1000, 2000];
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = await response.json();
+          const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (!raw) throw new Error('Empty Gemini response');
+          return JSON.parse(raw);
+        } catch (err) {
+          if (attempt < delays.length) {
+            await new Promise((res) => setTimeout(res, delays[attempt]));
+          } else {
+            // Graceful demo fallback if no key is provided or network is offline
+            if (userPrompt) {
+              return {
+                transcript: userPrompt,
+                emotion: 'encouraging',
+                reply: `Great question about ${appState.topic}! I am currently in offline demo mode because no Gemini API key is active, so add your key in Settings to unlock live AI answers and audio transcription.`,
+                vocab: 'Interactive Learning',
+                tip: 'Try Slow Mode (0.8x) to practice listening clearly.',
+              };
+            }
+            throw err;
+          }
+        }
+      }
+    }
+
+    function handleTeacherResult(result) {
+      setEmotion(result.emotion || 'explaining');
+      appendMessage('model', result.reply, result.vocab, result.tip);
+      speakText(result.reply);
+    }
+
+    function appendMessage(role, text, vocab = '', tip = '') {
+      const row = document.createElement('div');
+      row.className = 'flex gap-2.5 ' + (role === 'user' ? 'justify-end' : '');
+
+      if (role === 'user') {
+        row.innerHTML = `<div class="bg-sky-600/80 border border-sky-400/30 rounded-2xl rounded-tr-sm px-3 py-2 text-white max-w-[85%]"></div>`;
+        row.firstChild.textContent = text;
+      } else {
+        const extra = (vocab || tip)
+          ? `<div class="mt-2 pt-1.5 border-t border-white/10 space-y-1 text-[10px]">
+              ${vocab ? `<div class="text-sky-300 font-mono">Key Takeaway: <span class="text-slate-200 font-sans">${vocab}</span></div>` : ''}
+              ${tip ? `<div class="text-emerald-300 font-mono">Practice Tip: <span class="text-slate-300 font-sans">${tip}</span></div>` : ''}
+            </div>`
+          : '';
+        row.innerHTML = `
+          <div class="w-6 h-6 rounded-lg bg-sky-500/20 border border-sky-400/30 flex items-center justify-center shrink-0 text-[10px] font-bold text-sky-300">PN</div>
+          <div class="bg-slate-800/70 border border-white/5 rounded-2xl rounded-tl-sm px-3 py-2 text-slate-200 max-w-[85%]">
+            <div class="reply-text"></div>${extra}
+          </div>
+        `;
+        row.querySelector('.reply-text').textContent = text;
+      }
+
+      ui.chatLog.appendChild(row);
+      ui.chatLog.scrollTop = ui.chatLog.scrollHeight;
+    }
+
+    async function handleSend(customText = null) {
+      const text = (customText !== null ? customText : ui.chatInput.value).trim();
+      if (!text) return;
+
+      if (customText === null) ui.chatInput.value = '';
+      stopSpeaking();
+      appendMessage('user', text);
+      ui.transcriptDrawer.classList.remove('hidden');
+      setStatus('thinking');
+
+      try {
+        const result = await askGemini({ userPrompt: text });
+        handleTeacherResult(result);
+      } catch (err) {
+        console.error(err);
+        setStatus('idle');
+        showToast('Could not reach Gemini API. Please try again.', 'error');
+      }
+    }
+
+    // Event Listeners
+    ui.btnMic.addEventListener('click', toggleMicrophone);
+    ui.btnEnableMic.addEventListener('click', async () => {
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('getUserMedia unavailable');
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach((track) => track.stop());
+        showToast('Microphone enabled! You can now click Ask.', 'success');
+      } catch (err) {
+        showToast('Blocked by browser or preview frame. Open index.html directly in Chrome/Edge and click Allow.', 'error');
+      }
+    });
+    ui.btnLangToggle.addEventListener('click', () => {
+      appState.language = appState.language === 'en' ? 'ar' : 'en';
+      const isAr = appState.language === 'ar';
+      ui.btnLangToggle.textContent = isAr ? 'عربي' : 'EN';
+      ui.chatInput.placeholder = isAr ? 'أو اكتب سؤالك هنا...' : 'Or type your question here...';
+      ui.chatInput.dir = isAr ? 'rtl' : 'ltr';
+      ui.subtitleBar.dir = isAr ? 'rtl' : 'ltr';
+      const foundVoice = autoSelectVoiceForLanguage(appState.language);
+      if (isAr && !foundVoice) {
+        showToast('Arabic mode ON (No Arabic TTS voice installed in this browser—AI text will still be in Arabic).', 'info');
+      } else {
+        showToast(isAr ? 'Arabic Teacher Mode ON (العربية)' : 'English Teacher Mode ON', 'info');
+      }
+    });
+    ui.btnSlowMode.addEventListener('click', () => {
+      appState.slowMode = !appState.slowMode;
+      ui.btnSlowMode.classList.toggle('bg-sky-500/30', appState.slowMode);
+      ui.btnSlowMode.classList.toggle('border-sky-400/50', appState.slowMode);
+      ui.btnSlowMode.classList.toggle('text-sky-200', appState.slowMode);
+      showToast(appState.slowMode ? 'Slow Mode ON (0.8x speed)' : 'Slow Mode OFF (Normal speed)', 'info');
+    });
+    ui.topicSelect.addEventListener('change', (e) => {
+      appState.topic = e.target.value;
+      showToast(`Topic switched to ${appState.topic}`, 'info');
+    });
+    document.querySelectorAll('.sample-chip').forEach((btn) => {
+      btn.addEventListener('click', () => handleSend(btn.dataset.q));
+    });
+    ui.btnSend.addEventListener('click', () => handleSend());
+    ui.chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        handleSend();
+      }
+    });
+    ui.btnStop.addEventListener('click', stopSpeaking);
+    ui.btnReplay.addEventListener('click', () => {
+      if (appState.lastResponse) speakText(appState.lastResponse);
+    });
+    ui.btnToggleSettings.addEventListener('click', () => {
+      ui.settingsPanel.classList.toggle('hidden');
+    });
+    ui.btnCloseSettings.addEventListener('click', () => {
+      ui.settingsPanel.classList.add('hidden');
+    });
+    ui.btnToggleTranscript.addEventListener('click', () => {
+      ui.transcriptDrawer.classList.toggle('hidden');
+    });
+    ui.btnCloseTranscript.addEventListener('click', () => {
+      ui.transcriptDrawer.classList.add('hidden');
+    });
+    ui.btnClearChat.addEventListener('click', () => {
+      ui.chatLog.innerHTML = '';
+      showToast('Transcript cleared.', 'info');
+    });
+    ui.voiceSelect.addEventListener('change', (e) => {
+      appState.selectedVoiceURI = e.target.value;
+    });
+    ui.rateSlider.addEventListener('input', (e) => {
+      appState.rate = parseFloat(e.target.value);
+      ui.rateValue.textContent = `${appState.rate.toFixed(2)}x`;
+    });
+    ui.pitchSlider.addEventListener('input', (e) => {
+      appState.pitch = parseFloat(e.target.value);
+      ui.pitchValue.textContent = appState.pitch.toFixed(2);
+    });
+    ui.btnTestLip.addEventListener('click', () => {
+      ui.settingsPanel.classList.add('hidden');
+      setEmotion('happy');
+      speakText('Hello students! I am Professor Nova. My voice, lip-sync, and Gemini classroom brain are ready to help you learn.');
+    });
+
+    ui.apiKeyInput.addEventListener('input', () => {
+      const hasKey = ui.apiKeyInput.value.trim().length > 0;
+      if (ui.apiModeBadge) {
+        ui.apiModeBadge.textContent = hasKey ? 'Gemini Live' : 'Demo Mode';
+        ui.apiModeBadge.className = hasKey
+          ? 'text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-emerald-300'
+          : 'text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/25 text-amber-300';
+      }
+    });
+
+    // Responsive camera & renderer resize for Mobile, Laptop, and TV screens
+    function handleResize() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      camera.aspect = w / h;
+      // Pull camera back slightly on narrow mobile viewports so the robot fits cleanly
+      if (w < 640) {
+        camera.position.z = 4.6;
+        camera.position.y = 1.52;
+      } else if (w >= 1920) {
+        camera.position.z = 3.2;
+        camera.position.y = 1.56;
+      } else {
+        camera.position.z = 3.65;
+        camera.position.y = 1.58;
+      }
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+    window.addEventListener('resize', handleResize);
+    handleResize();
+
+    // Helper: Toast notifications
+    function showToast(message, type = 'info') {
+      if (!ui.toastContainer) {
+        console.log(`[${type.toUpperCase()}] ${message}`);
+        return;
+      }
+      const el = document.createElement('div');
+      el.className = 'glass rounded-xl px-3.5 py-2 text-xs font-medium text-slate-100';
+      el.textContent = message;
+      ui.toastContainer.appendChild(el);
+      setTimeout(() => el.remove(), 3200);
+    }
+
+    // Viseme morph target profiles
+    const VISEME_PROFILES = {
+      rest:      { jawOpen: 0.0,  mouthWide: 0.0,  lipRound: 0.0, lipPucker: 0.0, fvBite: 0.0, energy: 0.0 },
+      viseme_aa: { jawOpen: 0.85, mouthWide: 0.15, lipRound: 0.0, lipPucker: 0.0, fvBite: 0.0, energy: 0.9 },
+      viseme_E:  { jawOpen: 0.35, mouthWide: 0.85, lipRound: 0.0, lipPucker: 0.0, fvBite: 0.0, energy: 0.65 },
+      viseme_O:  { jawOpen: 0.6,  mouthWide: 0.0,  lipRound: 0.9, lipPucker: 0.4, fvBite: 0.0, energy: 0.8 },
+      viseme_U:  { jawOpen: 0.25, mouthWide: 0.0,  lipRound: 0.7, lipPucker: 0.9, fvBite: 0.0, energy: 0.6 },
+      viseme_FV: { jawOpen: 0.12, mouthWide: 0.2,  lipRound: 0.0, lipPucker: 0.0, fvBite: 0.9, energy: 0.5 },
+      viseme_PP: { jawOpen: 0.02, mouthWide: 0.0,  lipRound: 0.0, lipPucker: 0.2, fvBite: 0.0, energy: 0.25 },
+      viseme_SS: { jawOpen: 0.18, mouthWide: 0.6,  lipRound: 0.0, lipPucker: 0.0, fvBite: 0.0, energy: 0.55 },
+    };
+
+    const clock = new THREE.Clock();
+    let frameCount = 0;
+    let fpsTimer = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.elapsedTime;
+
+      // FPS counter
+      frameCount++;
+      fpsTimer += dt;
+      if (fpsTimer >= 0.5) {
+        if (ui.telemetryFps) ui.telemetryFps.textContent = `${Math.round(frameCount / fpsTimer)} FPS`;
+        frameCount = 0;
+        fpsTimer = 0;
+      }
+
+      // Advance viseme queue during speech
+      if (appState.isSpeaking && appState.visemeQueue.length > 0) {
+        appState.queueTimer += dt;
+        const current = appState.visemeQueue[0];
+        appState.activeViseme = current.viseme;
+        appState.targetRig = VISEME_PROFILES[current.viseme] || VISEME_PROFILES.rest;
+        if (appState.queueTimer >= current.duration) {
+          appState.queueTimer = 0;
+          appState.visemeQueue.shift();
+        }
+      }
+
+      // Smoothly lerp rig values
+      const lerpSpeed = dt * 16;
+      for (const k of Object.keys(appState.currentRig)) {
+        appState.currentRig[k] = THREE.MathUtils.lerp(appState.currentRig[k], appState.targetRig[k] || 0, lerpSpeed);
+      }
+
+      // Automatic blinking
+      appState.blinkTimer += dt;
+      if (appState.blinkTimer >= appState.nextBlink) {
+        appState.blinkAmount = Math.sin(((appState.blinkTimer - appState.nextBlink) / 0.16) * Math.PI);
+        if (appState.blinkTimer >= appState.nextBlink + 0.16) {
+          appState.blinkAmount = 0;
+          appState.blinkTimer = 0;
+          appState.nextBlink = 2.2 + Math.random() * 3.0;
+        }
+      }
+
+      // Animate Procedural Robot Teacher
+      const rig = appState.currentRig;
+
+      // Update live microphone level when listening
+      if (appState.isListening && analyser && freqData) {
+        analyser.getByteFrequencyData(freqData);
+        const avg = freqData.reduce((a, b) => a + b, 0) / freqData.length;
+        appState.micLevel = THREE.MathUtils.lerp(appState.micLevel, Math.min(1, avg / 95), dt * 14);
+      } else {
+        appState.micLevel = THREE.MathUtils.lerp(appState.micLevel, 0, dt * 8);
+      }
+
+      // Sync glowing accent color with teacher emotion
+      const targetColor = new THREE.Color(EMOTION_COLORS[appState.emotion] || 0x38bdf8);
+      accentGlowMat.color.lerp(targetColor, dt * 5);
+      eyeMat.color.lerp(targetColor, dt * 5);
+      browMat.color.lerp(targetColor, dt * 5);
+
+      if (!appState.usingCustomGlb) {
+        // Idle breathing & subtle head sway + sound reaction leaning
+        const breath = Math.sin(elapsed * 1.8) * 0.012;
+        torsoGroup.position.y = breath;
+        headGroup.position.y = 1.44 + breath * 1.2;
+
+        // Lean forward attentively when student speaks into the mic
+        const listenLean = appState.isListening ? 0.08 + appState.micLevel * 0.06 : 0;
+        const talkNod = appState.isSpeaking ? Math.sin(elapsed * 5.2) * 0.035 + rig.jawOpen * 0.04 : 0;
+        const listenNod = appState.isListening ? Math.sin(elapsed * 4.5) * 0.04 * (0.4 + appState.micLevel) : 0;
+        const talkTilt = appState.isSpeaking ? Math.sin(elapsed * 2.3) * 0.05 : Math.sin(elapsed * 0.7) * 0.025;
+
+        headGroup.rotation.x = THREE.MathUtils.lerp(headGroup.rotation.x, listenLean + listenNod + talkNod + Math.sin(elapsed * 0.9) * 0.02, dt * 6);
+        headGroup.rotation.z = THREE.MathUtils.lerp(headGroup.rotation.z, talkTilt, dt * 5);
+        headGroup.rotation.y = Math.sin(elapsed * 0.55) * 0.06;
+
+        // Lecturing arm gestures
+        const armGesture = appState.isSpeaking ? Math.sin(elapsed * 3.8) * 0.16 * (0.5 + rig.energy) : Math.sin(elapsed * 1.2) * 0.02;
+        leftArmGroup.rotation.x = THREE.MathUtils.lerp(leftArmGroup.rotation.x, -armGesture * 0.8, dt * 5);
+        rightArmGroup.rotation.x = THREE.MathUtils.lerp(rightArmGroup.rotation.x, -armGesture - (appState.isSpeaking ? 0.15 : 0), dt * 5);
+
+        // Articulated Jaw & Morphable Lips
+        jawPivot.rotation.x = rig.jawOpen * 0.36;
+        mouthCavity.scale.set(
+          1.05 + rig.mouthWide * 0.45 - rig.lipRound * 0.35,
+          0.12 + rig.jawOpen * 0.95,
+          0.55
+        );
+        upperLip.scale.set(1.1 + rig.mouthWide * 0.35 - rig.lipRound * 0.32, 0.42 + rig.lipPucker * 0.35, 0.7);
+        upperLip.position.y = 0.008 + rig.jawOpen * 0.028 - rig.fvBite * 0.012;
+        lowerLip.scale.set(1.08 + rig.mouthWide * 0.35 - rig.lipRound * 0.32, 0.45 + rig.lipPucker * 0.4, 0.72);
+        lowerLip.position.y = -0.008 - rig.jawOpen * 0.065;
+
+        // Eyebrow expressiveness (reacts to emotion, speaking, and student mic)
+        const browLift = appState.isListening
+          ? 0.02 + appState.micLevel * 0.03
+          : appState.isSpeaking
+            ? rig.energy * 0.035 + 0.015
+            : appState.emotion === 'surprised' ? 0.055 : appState.emotion === 'thinking' ? -0.02 : 0;
+        leftBrow.position.y = 0.215 + browLift;
+        rightBrow.position.y = 0.215 + browLift;
+
+        // Emotion-driven brow tilt & cheek LED glow
+        const targetBrowTilt = appState.emotion === 'thinking' ? -0.18
+          : appState.emotion === 'happy' || appState.emotion === 'encouraging' ? 0.16
+          : appState.emotion === 'curious' ? 0.22 : 0.08;
+        leftBrow.rotation.z = THREE.MathUtils.lerp(leftBrow.rotation.z, targetBrowTilt, dt * 6);
+        rightBrow.rotation.z = THREE.MathUtils.lerp(rightBrow.rotation.z, -targetBrowTilt, dt * 6);
+
+        const cheekTargetOpacity = (appState.emotion === 'happy' || appState.emotion === 'encouraging' || appState.isListening)
+          ? 0.45 + appState.micLevel * 0.35
+          : 0.0;
+        cheekMat.color.lerp(targetColor, dt * 5);
+        cheekMat.opacity = THREE.MathUtils.lerp(cheekMat.opacity, cheekTargetOpacity, dt * 5);
+
+        // Pulse ear sensor rings when listening or speaking
+        const earScale = (appState.isListening || appState.isSpeaking)
+          ? 1 + Math.max(appState.micLevel, rig.energy) * 0.25
+          : 1;
+        leftEarGlow.scale.setScalar(THREE.MathUtils.lerp(leftEarGlow.scale.x, earScale, dt * 10));
+        rightEarGlow.scale.setScalar(leftEarGlow.scale.x);
+
+        // Blinking (plus slight squint when thinking)
+        const thinkSquint = appState.emotion === 'thinking' ? 0.35 : 0;
+        const eyeScaleY = Math.max(0.08, 1 - appState.blinkAmount - thinkSquint);
+        leftEyeGroup.scale.y = eyeScaleY;
+        rightEyeGroup.scale.y = eyeScaleY;
+
+        // Soft Pulsing Studio Collar / Pedestal Ring
+        const ringLevel = Math.max(rig.energy, appState.micLevel);
+        const ringPulse = (appState.isSpeaking || appState.isListening) ? 0.55 + ringLevel * 0.4 : 0.32 + Math.sin(elapsed * 2.1) * 0.1;
+        ringMat.color.lerp(targetColor, dt * 5);
+        ringMat.opacity = ringPulse;
+        studioRing.scale.setScalar(1 + ((appState.isSpeaking || appState.isListening) ? ringLevel * 0.05 : Math.sin(elapsed * 1.5) * 0.01));
+      } else {
+        updateCustomGlbMorphs(rig, appState.blinkAmount);
+      }
+
+      // Update Live Telemetry HUD
+      const visualEnergy = Math.max(rig.energy, appState.micLevel);
+      if (ui.telemetryViseme) ui.telemetryViseme.textContent = appState.isListening ? 'mic_in' : appState.activeViseme;
+      if (ui.telemetryWord) ui.telemetryWord.textContent = appState.isListening ? 'Listening...' : appState.activeWord;
+      if (ui.telemetryEnergy) ui.telemetryEnergy.textContent = `${Math.round(visualEnergy * 100)}%`;
+      if (ui.barJaw) ui.barJaw.style.width = `${Math.min(100, Math.round(rig.jawOpen * 100))}%`;
+      if (ui.barWide) ui.barWide.style.width = `${Math.min(100, Math.round(Math.max(0, rig.mouthWide) * 100))}%`;
+      if (ui.barRound) ui.barRound.style.width = `${Math.min(100, Math.round(rig.lipRound * 100))}%`;
+
+      waveBars.forEach((bar, i) => {
+        const wave = Math.sin(elapsed * 12 + i * 0.55) * 0.5 + 0.5;
+        const h = 14 + (visualEnergy * (45 + wave * 42));
+        bar.style.height = `${Math.min(100, h)}%`;
+        bar.style.backgroundColor = appState.isListening
+          ? 'rgba(244, 63, 94, 0.85)'
+          : appState.isSpeaking
+            ? 'rgba(56, 189, 248, 0.85)'
+            : 'rgba(100, 116, 139, 0.38)';
+      });
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('load', () => {
+      animate();
+    });
+  </script>
+</body>
+</html>
